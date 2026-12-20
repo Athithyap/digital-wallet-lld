@@ -81,7 +81,7 @@ Secrets come only from environment variables; there are no defaults in config. S
 |---|---|
 | [`LLD/DESIGN.md`](LLD/DESIGN.md) | Entities, APIs, flows, the decisions log, changes from the original, step-by-step build log |
 | [`LLD/docs/original-design.md`](LLD/docs/original-design.md) | The original interview notes, kept unchanged as the baseline |
-| [`LLD/docs/prompts.md`](LLD/docs/prompts.md) | Every prompt used to build the project with Claude Code, in order |
+| [`LLD/docs/prompts.md`](LLD/docs/prompts.md) | The main prompts used to build the project with Claude Code, in order |
 | [`LLD/CLAUDE.md`](LLD/CLAUDE.md) | The project's hard rules (money, locking, idempotency, retries, secrets) |
 
 ## Not in scope

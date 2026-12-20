@@ -1,6 +1,6 @@
 # Prompts
 
-Every prompt given to Claude Code while building this project, in order and verbatim (typos included).
+The main prompts given to Claude Code while building this project, in order and verbatim (typos included).
 Dates are UTC. Tool approvals, system notifications and shell commands typed directly into the prompt are left out,
 except where noted.
 
@@ -33,11 +33,6 @@ original design got wrong, update `DESIGN.md`, and ask three interview questions
 
 > Add the balance and transaction history APIs. History should show sent and received together, newest first, with cursor pagination (explain why not offset). Show me the query plan so I know the index is used. Don't expose other users' phone numbers or PAN in the response.
 
-## 5. Interview questions file
-*2026-12-19 09:43*
-
-> Can you paste all you interview qsts in a separate md file in our past conversation in this thread
-
 ## 6. Naive send money (no locking)
 *2026-12-19 09:43*
 
@@ -68,62 +63,12 @@ original design got wrong, update `DESIGN.md`, and ask three interview questions
 
 > Lets simulate and test the happy flow and then start checking edge cases and identify the issues
 
-## 12. Install Colima and Docker
-*2026-12-19 11:29*
-
-> yes, install colima and docker and go ahead
-
-## 13. Run the tests
-*2026-12-20 08:40*
-
-> test the code now and let me see the output
 
 ## 14. Top-up cap and reconciliation
 *2026-12-20 08:42*
 
 > cap top-ups at ₹1 lakh and build the reconciliation
 
-## 15. Durable refund retry
-*2026-12-20 08:58*
-
-> build the durable refund retry following the design
-
-## 16. Manual testing guide
-*2026-12-20 09:12*
-
-> Do you have any guide to test the design manually?
-
-## 17. Commit and push
-*2026-12-20 09:19*
-
-> Commit and push to remote
-
-## 18. Create a private GitHub repo
-*2026-12-20 09:20*
-
-> create a new private GitHub repo and push
-
-## 19. Install gh
-*2026-12-20 09:22*
-
-> yes, install gh
-
-*(Then ran `gh auth login` directly in the prompt to sign in to GitHub.)*
-
-## 20. New branch
-*2026-12-20 10:11*
-
-> Create a new branch and commit in that and push
-
-## 21. Make main the default branch
-*2026-12-20 10:15*
-
-> make main the default branch and push it
-
-## 22. Delete the duplicate branch
-*2026-12-20 10:16*
-
-> yes, delete it and switch to main
 
 ## 23. README
 *2026-12-20 10:17*
@@ -134,29 +79,3 @@ original design got wrong, update `DESIGN.md`, and ask three interview questions
 *2026-12-20 12:06*
 
 > Add a simple one-page UI so I can test everything by hand. Make it a single index.html in src/main/resources/static using plain JS and fetch: no React, no build step, no new dependencies, and make sure Spring Security lets the page load. Show two user panels side by side so I can be the sender and the receiver at once. Each panel should let me log in as a seeded user, see the balance, send money, top up, and page through history. When a call fails, show the raw error response so I can see the error code. Also add two test buttons: "retry with same key" to check idempotency, and "fire 20 sends at once" to watch the concurrency handling, refreshing both balances afterwards. Keep the token in memory, not localStorage. Then walk me through how the page calls each API.
-
-## 25. UI URL
-*2026-12-20 12:19*
-
-> give me the ui url
-
-## 26. Start the app
-*2026-12-20 12:21*
-
-> start the app
-
-## 27. Fix user switching in the UI
-*2026-12-20 12:31*
-
-> not able to switch user after the default user a and b
-
-## 28. Technical design document
-*2026-12-20 14:16*
-
-> Give me the tech design md file, containign all the design
-
-## 29. Prompts file; untrack local-only docs
-*2026-12-20 15:09*
-
-> Add all the propmts given in this thread to and md and push it to remote along the readme file for the repo.
-> Then remove these files - interview-qsts, manual-testing, tech-design md files from pushing to remote, dont track them at all, even if they exists , pls remove them.but keep it in local for my reference
