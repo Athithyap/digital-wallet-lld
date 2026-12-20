@@ -1,0 +1,15 @@
+# Test profile: load seed users too. The seed PIN and JWT secret are generated per run in IntegrationTest.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed
+
+wallet:
+  transfer:
+    # Generous, so 50 transfers queued on one wallet don't time out on a slow CI machine.
+    # Tests that exercise the timeout override this.
+    lock-timeout: 5s
+  topup:
+    sweeper:
+      enabled: false   # tests call PendingTimeoutSweeper.sweepOnce() themselves, at exact moments
+    refund:
+      enabled: false   # tests call RefundService.retryDueOnce() themselves

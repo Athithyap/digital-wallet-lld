@@ -1,0 +1,77 @@
+spring:
+  application:
+    name: wallet
+  threads:
+    virtual:
+      enabled: true          # every request runs on a virtual thread
+  datasource:
+    # Secrets only from env. In tests, Testcontainers replaces all three (@ServiceConnection).
+    url: ${WALLET_DB_URL}
+    username: ${WALLET_DB_USERNAME}
+    password: ${WALLET_DB_PASSWORD}
+    hikari:
+      data-source-properties:
+        # Postgres adds a DETAIL line to errors, e.g. "Failing row contains ('Asha', '9000000001',
+        # '$2a$10$…')". With this off, exception messages and logs keep the constraint name only.
+        logServerErrorDetail: false
+  jackson:
+    # Money must arrive as a JSON integer. Without these, 1.5 became 1 paise, "100" and 1e3 were accepted
+    # (found by live probing in step 7).
+    deserialization:
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+  mvc:
+    log-request-details: false   # never log request headers (Authorization) or parameters
+  jpa:
+    show-sql: false              # SQL logging would print phones, hashes, keys
+    open-in-view: false      # don't hold a DB connection for the whole HTTP request
+    hibernate:
+      ddl-auto: validate     # Flyway owns the schema; Hibernate only checks it matches
+  flyway:
+    locations: classpath:db/migration   # seed data is NOT loaded by default
+
+wallet:
+  jwt:
+    secret: ${WALLET_JWT_SECRET}   # min 32 bytes; app refuses to start otherwise
+    issuer: wallet
+    ttl: 15m                       # starting default, not a measured number
+  auth:
+    max-failed-attempts: 5         # wrong PINs before lockout (policy default)
+    lockout-duration: 15m
+  transfer:
+    lock-timeout: 2s               # max wait for a wallet row lock, then 503 TRY_AGAIN (starting default)
+  topup:
+    max-amount-paise: 10000000     # ₹1,00,000 per top-up (product decision). Larger → 422 TOPUP_LIMIT_EXCEEDED
+    pending-timeout: 60s           # no callback after this → ask the gateway (reconcile). 60s is from the original notes.
+    sweeper:
+      enabled: true
+      interval: 10s                # how often stale PENDING top-ups are reconciled
+    refund:                        # durable refund retries; all starting values, not tuned
+      enabled: true
+      interval: 10s                # how often due refunds are retried
+      lease: 30s                   # a claimed refund is hidden from other workers this long (> gateway timeout)
+      backoff-base: 5s             # 5s, 10s, 20s, … after each failed attempt
+      backoff-max: 10m
+      max-attempts: 10             # then refund_status = MANUAL and a person must look
+  retry:
+    max-attempts: 3                # only for deadlock / serialization failures
+    backoff: 50ms                  # × attempt number, plus random jitter
+  gateway:
+    fake:                          # simulated payment gateway; rates are made-up demo values
+      capture-rate: 0.8
+      decline-rate: 0.1
+      unreachable-rate: 0.05       # whatever is left (here 0.05) = never calls back
+      min-delay: 200ms
+      max-delay: 3s
+
+server:
+  error:                      # Spring Boot's fallback /error page: never leak internals
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+    include-binding-errors: never
+
+logging:
+  level:
+    org.hibernate.orm.jdbc.bind: OFF   # bind-parameter logging would print PIN hashes, phones, keys

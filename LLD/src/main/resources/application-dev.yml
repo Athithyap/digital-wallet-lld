@@ -1,0 +1,6 @@
+# Dev profile: also loads the seed users. Activate with SPRING_PROFILES_ACTIVE=dev.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed
+    placeholders:
+      "[seed_pin]": ${WALLET_SEED_PIN}   # brackets keep the underscore in a map key
