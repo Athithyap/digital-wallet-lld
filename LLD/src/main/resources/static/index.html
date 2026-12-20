@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wallet test console</title>
+<!-- Empty icon: stops the browser asking for /favicon.ico, which would just get a 401. -->
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#dde1e6; --text:#1d2330; --muted:#667085;
+          --ok:#127a3d; --okbg:#e8f5ee; --err:#b42318; --errbg:#fdecea; --accent:#2f5bd3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); background:var(--card);
+           display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; margin-right:auto; }
+  header .hint { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px; }
+  @media (max-width: 1000px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; min-width:0; }
+  .panel h2 { margin:0 0 10px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
+  .who { font-weight:normal; color:var(--muted); font-size:13px; }
+  section { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
+  section h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+  label { font-size:12px; color:var(--muted); }
+  input, select { font:inherit; padding:5px 7px; border:1px solid var(--line); border-radius:5px; background:#fff; }
+  input.amount { width:130px; } input.phone { width:120px; } input.pin { width:90px; }
+  button { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:5px; background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .balance { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .paise, .rupees { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .credit { color:var(--ok); } .debit { color:var(--err); }
+  .log { max-height:340px; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+  .entry { border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .entry.ok { background:var(--okbg); border-color:#b7e0c7; }
+  .entry.err { background:var(--errbg); border-color:#f3b8b2; }
+  .entry .head { display:flex; gap:8px; flex-wrap:wrap; font-weight:600; }
+  .entry .hdrs { color:var(--muted); }
+  .entry pre { margin:4px 0 0; white-space:pre-wrap; word-break:break-all; }
+  .summary { font-weight:600; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Wallet test console</h1>
+  <button id="bothWays" title="10 sends A→B and 10 sends B→A at the same time">Fire 20 sends, 10 each way</button>
+  <span class="hint">Tokens live only in this page's memory: reloading logs you out. Amounts are in paise (₹1 = 100).</span>
+</header>
+
+<main id="panels"></main>
+
+<!-- One panel's markup. Cloned twice (A and B), so both panels behave identically. -->
+<template id="panelTemplate">
+  <div class="panel">
+    <h2><span class="title"></span><span class="who">not logged in</span></h2>
+
+    <div class="row">
+      <label>Phone</label>
+      <select class="phonePick">
+        <option value="9000000001">9000000001 Asha (verified)</option>
+        <option value="9000000002">9000000002 Ravi (verified)</option>
+        <option value="9000000003">9000000003 Meera (KYC pending)</option>
+        <option value="9000000004">9000000004 Kabir (inactive)</option>
+      </select>
+      <label>PIN</label>
+      <input class="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="seed PIN">
+      <button class="login primary">Log in</button>
+      <button class="logout" disabled>Log out</button>
+    </div>
+    <div class="row muted tokenInfo"></div>
+
+    <section>
+      <h3>Balance</h3>
+      <div class="row">
+        <span class="balance">—</span><span class="paise"></span>
+        <button class="refresh" disabled>Refresh</button>
+      </div>
+    </section>
+
+    <section>
+      <h3>Send money</h3>
+      <div class="row">
+        <label>To phone</label><input class="toPhone phone" maxlength="10">
+        <label>amountPaise</label><input class="sendAmount amount" value="10000">
+        <span class="rupees sendRupees"></span>
+      </div>
+      <div class="row">
+        <button class="send primary" disabled>Send</button>
+        <button class="retry" disabled title="Re-send the last send or top-up with the SAME Idempotency-Key and body">Retry with same key</button>
+        <button class="fire20" disabled title="20 sends to the To phone, each with its own key, all started together">Fire 20 sends at once</button>
+      </div>
+      <div class="row muted mono lastKey"></div>
+    </section>
+
+    <section>
+      <h3>Top up</h3>
+      <div class="row">
+        <label>amountPaise</label><input class="topupAmount amount" value="50000">
+        <span class="rupees topupRupees"></span>
+        <button class="topup primary" disabled>Top up</button>
+      </div>
+      <div class="row muted topupStatus"></div>
+    </section>
+
+    <section>
+      <h3>History</h3>
+      <div class="row">
+        <label>Per page</label>
+        <select class="limit"><option>5</option><option selected>10</option><option>20</option></select>
+        <button class="histFirst" disabled>First page</button>
+        <button class="histPrev" disabled>Previous</button>
+        <button class="histNext" disabled>Next</button>
+        <span class="muted histPage"></span>
+      </div>
+      <table>
+        <thead><tr><th>Id</th><th>Type</th><th>Counterparty</th><th class="num">Amount</th><th class="num">Balance after</th><th>When</th></tr></thead>
+        <tbody class="histRows"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h3>Responses <button class="clearLog" style="float:right">Clear</button></h3>
+      <div class="log"></div>
+    </section>
+  </div>
+</template>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------------------------
+// Money helpers. Money is integer paise end to end; formatting is display only.
+// ---------------------------------------------------------------------------------------------
+function rupees(paise) {
+  if (typeof paise !== "number" || !Number.isFinite(paise)) return "";
+  const sign = paise < 0 ? "-" : "";
+  const abs = Math.abs(paise);
+  return `${sign}₹${Math.trunc(abs / 100).toLocaleString("en-IN")}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+/**
+ * Builds the JSON body text by hand so the raw amount you typed reaches the server unchanged:
+ * 1.5 or 1e3 go as JSON numbers, "abc" goes as a JSON string. That lets you see the server's own
+ * validation errors (VALIDATION_FAILED) instead of the page quietly fixing your input.
+ */
+function amountJson(raw) {
+  const t = raw.trim();
+  return /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t) ? t : JSON.stringify(t);
+}
+
+// ---------------------------------------------------------------------------------------------
+// One HTTP helper for every call. It never throws on a 4xx/5xx: it returns the status, the
+// headers we care about and the body exactly as the server sent it.
+// ---------------------------------------------------------------------------------------------
+const SHOWN_HEADERS = ["Idempotent-Replayed", "Location", "Retry-After", "WWW-Authenticate"];
+
+async function api(method, path, { token, idempotencyKey, body } = {}) {
+  const headers = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+
+  const started = performance.now();
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body });
+  } catch (e) {   // the server isn't reachable at all
+    return { method, path, status: 0, ok: false, headers: {}, text: String(e), json: null, ms: 0 };
+  }
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* not JSON: keep the raw text */ }
+  const shown = {};
+  for (const h of SHOWN_HEADERS) { const v = res.headers.get(h); if (v !== null) shown[h] = v; }
+  return { method, path, status: res.status, ok: res.ok, headers: shown, text, json,
+           ms: Math.round(performance.now() - started) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A panel = one logged-in user. All its state, including the token, is in this object only.
+// ---------------------------------------------------------------------------------------------
+const panels = [];
+
+class Panel {
+  constructor(name, defaultPhone) {
+    this.name = name;
+    this.token = null;            // memory only: never localStorage / sessionStorage / cookies
+    this.phone = null;
+    this.lastMoneyRequest = null; // {method, path, key, body}: what "Retry with same key" re-sends
+    this.historyCursors = [null]; // cursor for page 1, page 2, …; the last one is the current page
+    this.nextCursor = null;
+    this.pollTimer = null;
+
+    const root = document.getElementById("panelTemplate").content.firstElementChild.cloneNode(true);
+    this.root = root;
+    this.$ = sel => root.querySelector(sel);
+    this.$(".title").textContent = `User ${name}`;
+    this.$(".phonePick").value = defaultPhone;
+    document.getElementById("panels").appendChild(root);
+
+    this.$(".login").onclick = () => this.login();
+    this.$(".phonePick").onchange = () => {
+      if (this.token && this.$(".phonePick").value !== this.phone) {
+        this.$(".tokenInfo").textContent = `Press "Switch user" to log in as ${this.$(".phonePick").value} (still logged in as ${this.phone})`;
+      }
+    };
+    this.$(".pin").onkeydown = e => { if (e.key === "Enter") this.login(); };
+    this.$(".logout").onclick = () => this.logout();
+    this.$(".refresh").onclick = () => this.refreshBalance();
+    this.$(".send").onclick = () => this.send();
+    this.$(".retry").onclick = () => this.retrySameKey();
+    this.$(".fire20").onclick = () => fireSends([[this, this.$(".toPhone").value.trim(), 20]]);
+    this.$(".topup").onclick = () => this.topUp();
+    this.$(".histFirst").onclick = () => { this.historyCursors = [null]; this.loadHistory(); };
+    this.$(".histNext").onclick = () => { this.historyCursors.push(this.nextCursor); this.loadHistory(); };
+    this.$(".histPrev").onclick = () => { this.historyCursors.pop(); this.loadHistory(); };
+    this.$(".limit").onchange = () => { if (this.token) { this.historyCursors = [null]; this.loadHistory(); } };
+    this.$(".clearLog").onclick = () => { this.$(".log").replaceChildren(); };
+    for (const [input, out] of [[".sendAmount", ".sendRupees"], [".topupAmount", ".topupRupees"]]) {
+      const update = () => { const n = Number(this.$(input).value); this.$(out).textContent = Number.isInteger(n) ? rupees(n) : ""; };
+      this.$(input).oninput = update; update();
+    }
+    this.setLoggedIn(false);
+  }
+
+  other() { return panels.find(p => p !== this); }
+
+  // ----- login / logout -------------------------------------------------------------------
+  async login() {
+    const phone = this.$(".phonePick").value;
+    const r = await api("POST", "/api/auth/login", {
+      body: JSON.stringify({ phone, pin: this.$(".pin").value })
+    });
+    // The login body contains the PIN: log the response only, never the request.
+    if (!r.ok) { this.show(r, "Login"); return; }   // a failed switch keeps the current session
+    if (this.token) this.logout();                  // switching: drop the old user's state first
+    this.token = r.json.accessToken;
+    this.phone = phone;
+    this.$(".phonePick").value = phone;
+    // The PIN stays in the field so switching users doesn't mean retyping it (all seed users share it).
+    const expires = new Date(Date.now() + r.json.expiresInSeconds * 1000);
+    this.$(".tokenInfo").textContent = `Token held in memory, expires around ${expires.toLocaleTimeString()}`;
+    this.show({ ...r, text: '{ "accessToken": "…(hidden)…", "tokenType": "' + r.json.tokenType +
+                '", "expiresInSeconds": ' + r.json.expiresInSeconds + " }" }, "Login");
+    this.setLoggedIn(true);
+    const o = this.other();
+    if (o && o.phone) { this.$(".toPhone").value = o.phone; o.$(".toPhone").value = phone; }
+    else if (!this.$(".toPhone").value) { this.$(".toPhone").value = phone === "9000000001" ? "9000000002" : "9000000001"; }
+    await Promise.all([this.refreshBalance(), this.loadHistory(true)]);
+  }
+
+  logout() {
+    this.token = null; this.phone = null; this.lastMoneyRequest = null;
+    clearTimeout(this.pollTimer);
+    this.$(".tokenInfo").textContent = "";
+    this.$(".balance").textContent = "—"; this.$(".paise").textContent = "";
+    this.$(".histRows").replaceChildren(); this.$(".histPage").textContent = "";
+    this.$(".lastKey").textContent = ""; this.$(".topupStatus").textContent = "";
+    this.setLoggedIn(false);
+  }
+
+  setLoggedIn(on) {
+    this.$(".who").textContent = on ? `logged in as ${this.phone}` : "not logged in";
+    for (const b of [".logout", ".refresh", ".send", ".fire20", ".topup", ".histFirst"]) this.$(b).disabled = !on;
+    this.$(".login").textContent = on ? "Switch user" : "Log in";
+    this.$(".login").classList.toggle("primary", !on);
+    this.$(".retry").disabled = !(on && this.lastMoneyRequest);
+    this.$(".histPrev").disabled = true; this.$(".histNext").disabled = true;
+  }
+
+  // ----- balance --------------------------------------------------------------------------
+  async refreshBalance(quiet = false) {
+    if (!this.token) return;
+    const r = await api("GET", "/api/me/wallet", { token: this.token });
+    if (!quiet || !r.ok) this.show(r);
+    if (r.ok) {
+      this.$(".balance").textContent = rupees(r.json.balancePaise);
+      this.$(".paise").textContent = `${r.json.balancePaise} paise · wallet ${r.json.walletId}`;
+    }
+  }
+
+  // ----- send (idempotent) ----------------------------------------------------------------
+  async send() {
+    const body = `{"toPhone":${JSON.stringify(this.$(".toPhone").value.trim())},"amountPaise":${amountJson(this.$(".sendAmount").value)}}`;
+    await this.moneyRequest("POST", "/api/me/transfers", crypto.randomUUID(), body, "Send");
+    await refreshAllBalances();
+    this.loadHistory(true);
+  }
+
+  async topUp() {
+    const body = `{"amountPaise":${amountJson(this.$(".topupAmount").value)}}`;
+    const r = await this.moneyRequest("POST", "/api/me/topups", crypto.randomUUID(), body, "Top up");
+    if (r.status === 202) this.pollTopUp(r.json.transactionId, Date.now());
+  }
+
+  /** Every money call goes through here, so "Retry with same key" can re-send exactly the same thing. */
+  async moneyRequest(method, path, key, body, label) {
+    this.lastMoneyRequest = { method, path, key, body, label };
+    this.$(".retry").disabled = false;
+    this.$(".lastKey").textContent = `Last key (${label}): ${key}`;
+    const r = await api(method, path, { token: this.token, idempotencyKey: key, body });
+    this.show(r, label);
+    return r;
+  }
+
+  async retrySameKey() {
+    const m = this.lastMoneyRequest;
+    if (!m) return;
+    const r = await api(m.method, m.path, { token: this.token, idempotencyKey: m.key, body: m.body });
+    this.show(r, `Retry ${m.label} (same key)`);
+    await refreshAllBalances();
+  }
+
+  // ----- top-up polling -------------------------------------------------------------------
+  /**
+   * Polls GET /topups/{id} until it leaves PENDING. Most finish in a few seconds; a lost callback
+   * is only settled by reconciliation (60s timeout + up to one 10s sweep), so poll for 2 minutes.
+   */
+  pollTopUp(id, startedAt) {
+    clearTimeout(this.pollTimer);
+    const tick = async () => {
+      if (!this.token) return;
+      const r = await api("GET", `/api/me/topups/${id}`, { token: this.token });
+      const secs = Math.round((Date.now() - startedAt) / 1000);
+      if (!r.ok) { this.show(r, "Poll top-up"); return; }
+      const t = r.json;
+      const reason = t.failureReason ? ` (${t.failureReason})` : "";
+      const refund = t.refundStatus ? `, refund ${t.refundStatus}` : "";
+      this.$(".topupStatus").textContent = `Top-up ${id}: ${t.status}${reason}${refund} after ${secs}s`;
+      if (t.status === "PENDING" && secs < 120) {
+        if (secs >= 5) this.$(".topupStatus").textContent += " (no callback yet: waiting for reconciliation at ~60–70s)";
+        this.pollTimer = setTimeout(tick, secs < 10 ? 1000 : 3000);
+      } else {
+        this.show(r, "Top-up final status");
+        await this.refreshBalance(true);
+        this.loadHistory(true);
+      }
+    };
+    this.pollTimer = setTimeout(tick, 700);
+  }
+
+  // ----- history (keyset pagination) ------------------------------------------------------
+  async loadHistory(reset = false) {
+    if (!this.token) return;
+    if (reset) this.historyCursors = [null];
+    const cursor = this.historyCursors[this.historyCursors.length - 1];
+    const params = new URLSearchParams({ limit: this.$(".limit").value });
+    if (cursor) params.set("cursor", cursor);
+    const r = await api("GET", `/api/me/history?${params}`, { token: this.token });
+    if (!r.ok) { this.show(r, "History"); return; }
+
+    const rows = r.json.items.map(item => {
+      const tr = document.createElement("tr");
+      const credit = item.direction === "CREDIT";
+      // textContent everywhere: names come from the server and are never parsed as HTML.
+      const cells = [
+        item.transactionId, item.type, item.counterpartyName ?? "—",
+        (credit ? "+" : "−") + rupees(item.amountPaise), rupees(item.balanceAfterPaise),
+        new Date(item.createdAt).toLocaleTimeString()
+      ];
+      cells.forEach((v, i) => {
+        const td = document.createElement("td");
+        td.textContent = v;
+        if (i === 3 || i === 4) td.className = "num";
+        if (i === 3) td.classList.add(credit ? "credit" : "debit");
+        tr.appendChild(td);
+      });
+      return tr;
+    });
+    this.$(".histRows").replaceChildren(...rows);
+    this.nextCursor = r.json.nextCursor;
+    this.$(".histNext").disabled = !this.nextCursor;
+    this.$(".histPrev").disabled = this.historyCursors.length <= 1;
+    this.$(".histPage").textContent = `page ${this.historyCursors.length}${this.nextCursor ? "" : " (last)"}`;
+  }
+
+  // ----- response log ---------------------------------------------------------------------
+  show(r, label = "") {
+    const box = document.createElement("div");
+    box.className = "entry " + (r.ok ? "ok" : "err");
+    const head = document.createElement("div");
+    head.className = "head mono";
+    const code = r.json && r.json.code ? `  ${r.json.code}` : "";
+    head.textContent = `${label ? label + " · " : ""}${r.method} ${r.path} → ${r.status || "network error"}${code}  (${r.ms} ms)`;
+    box.appendChild(head);
+    if (Object.keys(r.headers).length) {
+      const h = document.createElement("div");
+      h.className = "hdrs mono";
+      h.textContent = Object.entries(r.headers).map(([k, v]) => `${k}: ${v}`).join("   ");
+      box.appendChild(h);
+    }
+    const pre = document.createElement("pre");
+    pre.className = "mono";
+    // Raw body, pretty-printed if it is JSON, so error codes and every field are visible.
+    pre.textContent = r.json !== null && r.text && !r.text.includes("(hidden)") ? JSON.stringify(r.json, null, 2) : r.text;
+    box.appendChild(pre);
+    if (r.status === 401 && r.json && r.json.code === "INVALID_TOKEN") {
+      const p = document.createElement("div");
+      p.textContent = "Token rejected (probably expired after 15 minutes): log in again.";
+      box.appendChild(p);
+    }
+    this.$(".log").prepend(box);
+  }
+
+  showSummary(text) {
+    const box = document.createElement("div");
+    box.className = "entry summary";
+    box.textContent = text;
+    this.$(".log").prepend(box);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Concurrency test. Starts every request before awaiting any, then tallies the outcomes.
+// NOTE: browsers open at most ~6 connections per host over HTTP/1.1, so "20 at once" means
+// up to ~6 truly in flight at a time with the rest queued in the browser. That is still real
+// contention on the same wallet rows. The shell (curl … &) can go fully parallel.
+// ---------------------------------------------------------------------------------------------
+async function fireSends(plan) {   // plan: [[panel, toPhone, count], …]
+  const jobs = [];
+  for (const [panel, toPhone, count] of plan) {
+    if (!panel.token) { alert(`User ${panel.name} is not logged in`); return; }
+    const body = `{"toPhone":${JSON.stringify(toPhone)},"amountPaise":${amountJson(panel.$(".sendAmount").value)}}`;
+    for (let i = 0; i < count; i++) {
+      jobs.push(api("POST", "/api/me/transfers", { token: panel.token, idempotencyKey: crypto.randomUUID(), body })
+                  .then(r => ({ panel, r })));
+    }
+  }
+  const started = performance.now();
+  const results = await Promise.all(jobs);
+  const ms = Math.round(performance.now() - started);
+
+  for (const panel of new Set(plan.map(p => p[0]))) {
+    const mine = results.filter(x => x.panel === panel).map(x => x.r);
+    const tally = {};
+    for (const r of mine) {
+      const k = r.ok ? `${r.status} ${r.json?.status ?? ""}`.trim() : `${r.status} ${r.json?.code ?? ""}`.trim();
+      tally[k] = (tally[k] || 0) + 1;
+    }
+    panel.showSummary(`Fired ${mine.length} sends in ${ms} ms → ` +
+      Object.entries(tally).map(([k, n]) => `${n}× ${k}`).join(", "));
+    // Show each distinct failure once, with its raw body.
+    const seen = new Set();
+    for (const r of mine.filter(r => !r.ok)) {
+      const k = `${r.status} ${r.json?.code}`;
+      if (!seen.has(k)) { seen.add(k); panel.show(r, "Example failure"); }
+    }
+  }
+  await refreshAllBalances();
+  panels.forEach(p => p.loadHistory(true));
+}
+
+async function refreshAllBalances() {
+  await Promise.all(panels.map(p => p.refreshBalance(true)));
+}
+
+panels.push(new Panel("A", "9000000001"), new Panel("B", "9000000002"));
+
+document.getElementById("bothWays").onclick = () => {
+  const [a, b] = panels;
+  if (!a.phone || !b.phone) { alert("Log in on both panels first"); return; }
+  // Opposite directions lock the same two wallet rows in opposite order unless the server sorts
+  // them (it does: lower wallet id first). Expect all successes and no 503s.
+  fireSends([[a, b.phone, 10], [b, a.phone, 10]]);
+};
+</script>
+</body>
+</html>

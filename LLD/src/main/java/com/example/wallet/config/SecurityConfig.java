@@ -37,6 +37,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/error").permitAll() // don't hide real errors behind a 401
+                        // The manual test console (static/index.html). Exactly these two paths: "/" is the
+                        // welcome page, which Spring forwards to /index.html, so both must be open. Any other
+                        // static file still needs a token. The page holds no data; every API call it makes
+                        // still needs the user's token.
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html").permitAll()
                         .anyRequest().authenticated())
                 // Read "Authorization: Bearer <jwt>", verify it with the JwtDecoder bean below.
                 // 401/403 from the security filters get the same ProblemDetail JSON as every other error.

@@ -20,7 +20,7 @@ file is the fixed design. Every change from the original is listed in
 | F4 | Top up my wallet (simulated, no real gateway) | yes |
 | F5 | Browse my history (paginated) | yes |
 | F6 | Notify both users after a transfer | yes (logged, not a real push) |
-| — | Sign-up, OTP, multi-currency, refunds, limits | no |
+| — | Sign-up, OTP, multi-currency, transfer limits, refunds on customer request | no (top-up cap and automatic refunds were added in steps 8–9) |
 
 **Rules that must always hold (invariants):**
 
@@ -133,7 +133,7 @@ taken from the token, never from the URL or body. Errors use RFC 7807 `ProblemDe
 | `GET` | `/api/me/wallet` | My balance |
 | `POST` | `/api/me/transfers` | Send money (needs `Idempotency-Key`) |
 | `POST` | `/api/me/topups` | Top up (needs `Idempotency-Key`) |
-| `GET` | `/api/me/transactions/{id}` | Status of one of my transactions (incl. failed) |
+| `GET` | `/api/me/topups/{id}` | Poll one of my top-ups |
 | `GET` | `/api/me/history?limit=20&cursor=…` | My ledger, newest first |
 
 ### `POST /api/auth/login`
@@ -308,7 +308,8 @@ inside the index, no `Sort` node, and no `Seq Scan on ledger_entries`. The join 
 may come out in a different order or type. The real plan is printed in the test output.
 
 `nextCursor` is `null` on the last page. Failed transfers are not in history (no money
-moved); they are visible through `GET /api/me/transactions/{id}`.
+moved). The transfer response (and its replay) carries the outcome; a generic
+`GET /api/me/transactions/{id}` was planned but not built.
 
 ---
 
@@ -487,6 +488,7 @@ the gateway version; the instant version was skipped) + timeout + retry became s
 | D37 | Top-up maximum | ₹1,00,000 per top-up (10,000,000 paise), in config `wallet.topup.max-amount-paise`; checked before the key is claimed; `422 TOPUP_LIMIT_EXCEEDED` + `maxAmountPaise` | `@Max` on the DTO (→ generic `VALIDATION_FAILED`); a DB `CHECK`; no cap | Limit set by the product owner in step 8. A stable code lets the app show "max ₹1 lakh" without parsing text. Checking before the claim means an over-limit request leaves no row and never reaches the gateway. Not in the DB: the number is policy and would need a migration to change. Not built: daily/monthly top-up totals and a wallet balance cap (real wallet rules have both; values `TODO(verify)`). With the cap, the step-7 overflow needs about 9×10¹¹ max top-ups into one wallet. |
 | D38 | No callback within 60s | Reconcile: ask `gateway.status(id)` and act on the gateway's answer through the same CAS paths; fail as `TIMED_OUT` only on `NOT_FOUND`; `PROCESSING`/unreachable stay `PENDING`; a capture we can't credit is failed `CREDIT_FAILED` and refunded | Blind `TIMED_OUT` (step 6); refund every stale capture; a separate nightly job over the gateway's settlement file | "No callback" ≠ "no money": a lost webhook or a crashed credit left the user charged and told "failed" (step 7). The gateway owns the truth, so ask it. Never fail a row while a capture could still land with no one to refund it. `CREDIT_FAILED` closes the loop for bugs: the crashed credit rolled back, so the row is still `PENDING` and exactly one CAS (credit or fail) can win. Transient DB errors (`TransientDataAccessException`, `RecoverableDataAccessException`, `DataAccessResourceFailureException`) keep it `PENDING` instead of refunding. Gateway call is outside any transaction; the candidate select's `SKIP LOCKED` is kept so a row a callback is finishing isn't touched. Not built: an alert threshold for rows stuck in `PROCESSING` (now a warning every round), and the daily settlement-file reconciliation that also catches captures we have **no** row for. |
 | D39 | Refund delivery | Refund **requested** in the transaction that fails the top-up (`refund_status = PENDING`, CAS on `refund_status IS NULL`); after commit a fast-path attempt; a retrier every 10s claims due rows with a lease (`refund_attempts + 1`, `refund_next_attempt_at = now + 30s`, `SKIP LOCKED`), calls `gateway.refund`, then `DONE`, or backoff (5s × 2ⁿ⁻¹, max 10m), or `MANUAL` after 10 attempts. Gateway refund is idempotent by our transaction id | Call `refund()` after commit and hope (steps 6 and 8); a separate `refunds`/outbox table; Spring `@Retryable`/Resilience4j (new dependency); retry forever | Writing the debt in the same transaction as `FAILED` means no crash can leave "told failed, no refund owed". The claim is one `UPDATE … RETURNING`, so two workers can't take the same row while the lease holds; if a lease expires mid-call, the gateway's idempotency makes the second call a no-op (at-least-once + idempotent receiver). Columns, not a table: a refund is 1:1 with a top-up and always the full amount; a table is the upgrade if partial or multiple refunds appear. The failure write checks `refund_attempts = <ours>` so a stale worker can't shorten a newer lease. `MANUAL` instead of forever: a refund failing 10 times is a support case, not a timing problem. Also fixes a step-6 bug: every duplicate late callback used to call `refund()` again. All numbers are starting values, not tuned. |
+| D40 | Manual test console | One static `index.html` (plain JS + `fetch`, no build step, no dependency) served by Spring Boot; Spring Security opens only `GET /` and `GET /index.html`; token kept in a JS variable | A separate SPA project; Swagger UI (new dependency); `permitAll` on all static resources; token in `localStorage` | The page is public but holds no data: every API call still needs a token, and opening only two exact paths means a stray static file can't become public by accident. A token in `localStorage` can be read by any script that ever runs on the origin (XSS); in memory, it dies with the tab. Server text is rendered with `textContent` only, never `innerHTML`. Amounts are sent exactly as typed, so the server's validation is what you see. Served in every profile; in a real product it would be dev-only or removed. |
 | D36 | JSON numbers for money | `accept-float-as-int: false`, `allow-coercion-of-scalars: false`; wrong type → `400 VALIDATION_FAILED` naming the field | Jackson defaults; custom deserializer | Found in step 7: `1.5` silently moved 1 paise; `"100"` and `1e3` were accepted. A money API must reject anything that isn't a JSON integer. Accepted leniency: a JSON number for `toPhone` is still accepted as a string (the `@Pattern` check still applies). |
 
 #### Crash after commit: what is lost (notifications, D10)
@@ -893,3 +895,27 @@ drops it (user charged for nothing). And if the refund call itself fails, nothin
 
 **Design changes:** D39; `transactions` refund columns; `refundStatus` in the top-up API; top-up flow diagram; open
 questions and changes table; CLAUDE.md rule for refunds.
+
+### Step 10: one-page manual test console (2026-12-20)
+
+**Tests:** RUN. `./mvnw test`: **167 passed, 0 failed, 0 skipped**. New `TestConsoleAccessTest` (4): `/index.html`
+loads without a token; `/` forwards to it; `/other.html`, `/api/me/wallet` and `POST /index.html` still get 401; the
+page never touches `localStorage`, `sessionStorage` or `document.cookie`.
+
+**Built:** `src/main/resources/static/index.html`: two user panels (log in, balance, send, top up with status polling,
+keyset history with first/previous/next), a raw response log (status, `code`, key headers, body), "Retry with same
+key", "Fire 20 sends at once" per panel, and "Fire 20 sends, 10 each way". `SecurityConfig` permits `GET /` and
+`GET /index.html` only (D40).
+
+**Verified live:** `/` and `/index.html` → 200 without a token, `/other.html` → 401; in headless Chrome the script ran
+and built both panels. **Not verified:** clicking through the page (no browser automation available this session).
+Every call it makes goes to endpoints already exercised with curl in the manual runs.
+
+**Caveat worth knowing:** browsers allow about 6 connections per host over HTTP/1.1, so "20 at once" from the page
+means up to ~6 truly concurrent requests with the rest queued in the browser. The curl loops in the manual guide are
+fully parallel.
+
+**Original got wrong here:** nothing in the notes covers a client. The relevant lesson is the `{userid}` URL
+design (D7): with `/api/me` the page can't show or move another user's money even if someone edits its JavaScript.
+
+**Design changes:** D40; the README points to the console.

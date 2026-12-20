@@ -69,6 +69,9 @@ export WALLET_JWT_SECRET=$(openssl rand -base64 48)
 SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:test-run
 ```
 
+Then open <http://localhost:8080/> for a one-page test console: two user panels side by side, raw error
+responses, and buttons to retry with the same idempotency key or fire 20 sends at once.
+
 Secrets come only from environment variables; there are no defaults in config. Seed users are
 `9000000001` to `9000000004`, all with `WALLET_SEED_PIN`.
 
