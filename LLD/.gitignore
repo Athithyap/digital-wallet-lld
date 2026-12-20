@@ -4,3 +4,8 @@ target/
 *.iml
 .vscode/
 .DS_Store
+
+# Personal reference docs: kept locally, never pushed
+docs/interview-questions.md
+docs/manual-testing.md
+docs/tech-design.md
